@@ -28,7 +28,9 @@ app.use(passport.initialize());
 const serverAdapter = new ExpressAdapter();
 serverAdapter.setBasePath("/admin/queues");
 createBullBoard({
-  queues: [new BullMQAdapter(emailQueue)],
+  queues: [
+  new BullMQAdapter(emailQueue) as Parameters<typeof createBullBoard>[0]["queues"][number],
+],
   serverAdapter,
 });
 app.use("/admin/queues", serverAdapter.getRouter());
