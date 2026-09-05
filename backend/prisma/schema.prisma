@@ -1,0 +1,91 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EmailStatus {
+  PENDING     // stored, not yet enqueued
+  SCHEDULED   // enqueued in BullMQ as a delayed job
+  RATE_LIMITED // hit hourly cap, waiting to be re-enqueued into next window
+  SENT
+  FAILED
+}
+
+model User {
+  id          String   @id @default(uuid())
+  googleId    String   @unique
+  email       String   @unique
+  name        String
+  avatarUrl   String?
+  createdAt   DateTime @default(now())
+
+  slackIntegration SlackIntegration?
+  campaigns        Campaign[]
+}
+
+// One row per Slack workspace connection (per user/tenant).
+model SlackIntegration {
+  id           String   @id @default(uuid())
+  user         User     @relation(fields: [userId], references: [id])
+  userId       String   @unique
+  teamId       String
+  teamName     String
+  webhookUrl   String   // incoming webhook URL returned by OAuth exchange
+  accessToken  String   // bot token, in case we want chat.postMessage instead
+  createdAt    DateTime @default(now())
+}
+
+// A "compose" submission - a batch of recipients sharing subject/body/schedule config.
+model Campaign {
+  id                   String   @id @default(uuid())
+  user                 User     @relation(fields: [userId], references: [id])
+  userId               String
+  subject              String
+  body                 String   @db.Text
+  startTime            DateTime
+  delayMs              Int      // delay between each email in this campaign
+  hourlyLimitOverride  Int?     // optional per-campaign override of sender hourly limit
+  createdAt            DateTime @default(now())
+
+  emails EmailJob[]
+}
+
+// One row per recipient email - the actual unit of work / BullMQ job.
+model EmailJob {
+  id            String      @id @default(uuid())
+  campaign      Campaign    @relation(fields: [campaignId], references: [id])
+  campaignId    String
+  recipient     String
+  subject       String
+  body          String      @db.Text
+  senderEmail   String      // which Ethereal sender account this is assigned to
+  scheduledFor  DateTime    // the time this job should attempt to send
+  status        EmailStatus @default(PENDING)
+  attempts      Int         @default(0)
+  bullJobId     String?     @unique // BullMQ job id, used for idempotency / lookups
+  sentAt        DateTime?
+  errorMessage  String?
+  messageId     String?     // SMTP message id once sent (Ethereal preview link derives from this)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([status])
+  @@index([scheduledFor])
+  @@index([senderEmail])
+}
+
+// Durable, restart-safe hourly counters, keyed by sender + hour window.
+// Redis is the fast path for rate-limit checks; this table is the source of truth
+// so counts survive a full Redis flush and can be audited.
+model SenderHourWindowCounter {
+  id          String   @id @default(uuid())
+  senderEmail String
+  windowStart DateTime // start of the hour window (truncated to the hour)
+  count       Int      @default(0)
+
+  @@unique([senderEmail, windowStart])
+}
