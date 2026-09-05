@@ -1,35 +1,33 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { api } from "@/lib/api";
-import { User } from "@/types";
-import { Header } from "@/components/dashboard/Header";
-import { Button } from "@/components/ui/Button";
-import { Spinner } from "@/components/ui/Table";
-import { ComposeModal } from "@/components/dashboard/ComposeModal";
-import { ScheduledEmailsTable } from "@/components/dashboard/ScheduledEmailsTable";
-import { SentEmailsTable } from "@/components/dashboard/SentEmailsTable";
-
-type Tab = "scheduled" | "sent";
+import { useUser } from "@/hooks/useUser";
+import { useEmails, MailFolder } from "@/hooks/useEmails";
+import { EmailJob } from "@/types";
+import { Sidebar } from "@/components/layout/Sidebar";
+import { MailList } from "@/components/mail/MailList";
+import { MailDetail } from "@/components/mail/MailDetail";
+import { Spinner } from "@/components/ui/Feedback";
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
-  const [loadingUser, setLoadingUser] = useState(true);
-  const [tab, setTab] = useState<Tab>("scheduled");
-  const [composeOpen, setComposeOpen] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const { user, loading: loadingUser } = useUser();
 
-  useEffect(() => {
-    api
-      .get<User>("/auth/me")
-      .then(({ data }) => setUser(data))
-      .catch(() => router.push("/login"))
-      .finally(() => setLoadingUser(false));
-  }, [router]);
+  const [folder, setFolder] = useState<MailFolder>("scheduled");
+  const [selected, setSelected] = useState<EmailJob | null>(null);
 
-  if (loadingUser) {
+  const scheduled = useEmails("scheduled");
+  const sent = useEmails("sent");
+
+  const active = folder === "scheduled" ? scheduled : sent;
+
+  function handleFolderChange(next: MailFolder) {
+    setFolder(next);
+    setSelected(null);
+  }
+
+  if (loadingUser || !user) {
     return (
       <main className="flex min-h-screen items-center justify-center">
         <Spinner />
@@ -37,48 +35,28 @@ export default function DashboardPage() {
     );
   }
 
-  if (!user) return null;
-
   return (
-    <main className="min-h-screen bg-gray-50">
-      <Header user={user} />
-
-      <div className="mx-auto max-w-6xl px-6 py-8">
-        <div className="mb-6 flex items-center justify-between">
-          <div className="flex gap-1 rounded-lg bg-gray-100 p-1">
-            <button
-              onClick={() => setTab("scheduled")}
-              className={`rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
-                tab === "scheduled" ? "bg-white shadow-sm text-brand-700" : "text-gray-500"
-              }`}
-            >
-              Scheduled Emails
-            </button>
-            <button
-              onClick={() => setTab("sent")}
-              className={`rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
-                tab === "sent" ? "bg-white shadow-sm text-brand-700" : "text-gray-500"
-              }`}
-            >
-              Sent Emails
-            </button>
-          </div>
-
-          <Button onClick={() => setComposeOpen(true)}>+ Compose New Email</Button>
-        </div>
-
-        {tab === "scheduled" ? (
-          <ScheduledEmailsTable refreshKey={refreshKey} />
-        ) : (
-          <SentEmailsTable refreshKey={refreshKey} />
-        )}
-      </div>
-
-      <ComposeModal
-        open={composeOpen}
-        onClose={() => setComposeOpen(false)}
-        onScheduled={() => setRefreshKey((k) => k + 1)}
+    <main className="flex h-screen overflow-hidden bg-white">
+      <Sidebar
+        user={user}
+        activeFolder={folder}
+        onFolderChange={handleFolderChange}
+        scheduledCount={scheduled.data?.total ?? 0}
+        sentCount={sent.data?.total ?? 0}
+        onCompose={() => router.push("/dashboard/compose")}
       />
+
+      <MailList
+        folder={folder}
+        jobs={active.data?.items ?? []}
+        loading={active.loading}
+        error={active.error}
+        selectedId={selected?.id ?? null}
+        onSelect={setSelected}
+        wide={!selected}
+      />
+
+      {selected && <MailDetail job={selected} />}
     </main>
   );
 }
