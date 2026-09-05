@@ -74,11 +74,11 @@ Visit **http://localhost:3000**.
 
 - Scheduling 1000 emails for "now" creates 1000 delayed jobs with `delay ≈ i * delayMs` (staggered by the configured per-email delay), so they don't all land in the same instant regardless of the hourly cap.
 - If the hourly cap is reached partway through, the remaining jobs in that sender's queue get pushed to the next hour window automatically (see 2.3) rather than failing — the system degrades to "slower" rather than "lossy."
-- Multiple senders are round-robined at schedule time (`pickNextSender`), spreading a large batch across senders (each with its own independent hourly bucket) rather than bottlenecking on one.
+- Multiple senders can be round-robined at schedule time (`pickNextSender`), with each configured sender having its own independent hourly bucket.
 
 ### 2.5 Search (Elasticsearch)
 
-- On every successful send, the email is indexed into Elasticsearch (`indexEmail`) with recipient/subject/body/status/timestamps.
+- When an email is scheduled, it is indexed into Elasticsearch as `PENDING`. After a successful send, the same document is updated to `SENT` with the send  timestamp.
 - `GET /emails/search?q=...&status=...` does a `multi_match` query across recipient/subject/body, scoped to the authenticated user. Indexing failures are caught and logged without breaking the send pipeline — Postgres remains the durable record even if ES is temporarily down.
 
 ---
