@@ -1,5 +1,6 @@
 import { prisma } from "../db/prisma";
 import { emailQueue, EmailJobPayload } from "../queues/emailQueue";
+import { indexEmail } from "./searchService";
 import { pickNextSender } from "../config/senders";
 import { EmailStatus } from "@prisma/client";
 
@@ -62,6 +63,19 @@ export async function scheduleCampaign(
         status: EmailStatus.PENDING,
       },
     });
+    
+    
+    await indexEmail({
+  emailJobId: emailJob.id,
+  recipient,
+  subject: input.subject,
+  body: input.body,
+  senderEmail: sender.email,
+  status: EmailStatus.PENDING,
+  scheduledFor,
+  sentAt: null,
+  userId: input.userId,
+});
 
     const delay = Math.max(0, scheduledFor.getTime() - Date.now());
 
